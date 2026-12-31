@@ -1,0 +1,16 @@
+CODESONG 2.0 – Copyright Notice
+
+CODESONG 2.0
+Created and maintained under the public identity Tarnequill.
+
+All Rights Reserved for original project code and design, subject to applicable law.
+
+Tarnequill is a pseudonym used by the author. It is not a registered company or a separate legal entity. This statement names a public identity; it does not identify the legal copyright owner, and the pseudonym itself does not create copyright ownership.
+
+Third-party libraries, sound samples and assets are NOT covered by this All Rights Reserved notice. They remain subject to their respective original licences, copyright ownership and attribution requirements.
+
+CODESONG 2.0 may use and distribute third-party materials only within the permissions granted by their respective licences.
+
+Commercial use of third-party materials is subject to their individual licence conditions.
+
+Third-party licences: see THIRD_PARTY_LICENSES.md and the folder "licenses".

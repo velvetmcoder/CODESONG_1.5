@@ -1,0 +1,14 @@
+// Makes dist/index.html (the whole app in one file) and dist/website (the same app plus everything a web host needs).
+// Needs: npm install --save-dev esbuild
+import { createRequire } from 'node:module'; import fs from 'node:fs'; import crypto from 'node:crypto'; import { licenceMarkdown, ownLicence } from '../src/licences.js';
+const require = createRequire(import.meta.url); let es; try { es = require('esbuild'); } catch { es = require(process.env.ESBUILD || 'esbuild'); }
+const out = '\n' + es.buildSync({ entryPoints: ['src/main.js'], bundle: true, format: 'esm', target: 'es2022', write: false, charset: 'utf8', legalComments: 'none' }).outputFiles[0].text.replace(/<\/script/gi, '<\\/script');
+const html = fs.readFileSync('index.html', 'utf8').replace('<link rel="stylesheet" href="src/styles/main.css">', () => '<style>\n' + fs.readFileSync('src/styles/main.css', 'utf8') + '</style>').replace('<script type="module" src="src/main.js"></script>', () => '<script type="module">' + out + '</script>');
+fs.writeFileSync('THIRD_PARTY_LICENSES.md', licenceMarkdown()); fs.writeFileSync('LICENSE', ownLicence()); fs.mkdirSync('dist', { recursive: true }); fs.writeFileSync('dist/index.html', html);
+// Website package: adds the install manifest, offline support, privacy page, licences and a content security policy that
+// allows exactly this script and only the servers the app really uses.
+const W = 'dist/website', sha = s => crypto.createHash('sha256').update(s).digest('base64'), csp = `default-src 'none'; script-src 'sha256-${sha(out)}'; style-src 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; media-src blob:; connect-src 'self' https://raw.githubusercontent.com https://salsa.debian.org; worker-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'none'`;
+const web = html.replace(/(<meta charset="utf-8">)/i, `$1\n<meta http-equiv="Content-Security-Policy" content="${csp}">\n<meta name="description" content="Turn code or text into cinematic orchestral music. Compose, edit, mix and export in your browser.">\n<link rel="manifest" href="manifest.webmanifest">\n<link rel="apple-touch-icon" href="icons/icon-192.png">`); if (web === html) throw new Error('index.html has no charset line');
+fs.rmSync(W, { recursive: true, force: true }); fs.cpSync('web', W, { recursive: true }); fs.writeFileSync(W + '/index.html', web); fs.copyFileSync('THIRD_PARTY_LICENSES.md', W + '/THIRD_PARTY_LICENSES.md'); fs.copyFileSync('LICENSE', W + '/LICENSE.txt'); fs.cpSync('licenses', W + '/licenses', { recursive: true });
+const v = crypto.createHash('sha256').update(web).digest('hex').slice(0, 10); fs.writeFileSync(W + '/sw.js', fs.readFileSync('web/sw.js', 'utf8').replace('__VERSION__', v));
+console.log('dist/index.html', (html.length / 1024).toFixed(0) + ' KB', '| dist/website version', v);

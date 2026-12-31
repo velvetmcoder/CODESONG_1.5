@@ -1,0 +1,36 @@
+// Test fixture: imitates the libraries' folder layout and SFZ style with generated tones (NOT real recordings).
+import { RECIPES } from '../src/audio/libraries.js';
+const N = ['c', 'c#', 'd', 'd#', 'e', 'f', 'f#', 'g', 'g#', 'a', 'a#', 'b'];
+export function wav(freq, sec, amp = .1, decay = 0, sr = 44100) { const n = Math.round(sec * sr), b = Buffer.alloc(44 + n * 4); b.write('RIFF', 0); b.writeUInt32LE(36 + n * 4, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(2, 22); b.writeUInt32LE(sr, 24); b.writeUInt32LE(sr * 4, 28); b.writeUInt16LE(4, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 4, 40); for (let i = 0; i < n; i++) { const t = i / sr, e = Math.min(1, t / .05) * (decay ? Math.exp(-t * decay) : Math.min(1, (sec - t) / .8)), x = (Math.sin(6.2832 * freq * t) + .5 * Math.sin(12.566 * freq * t) + .25 * Math.sin(18.85 * freq * t)) * amp * e * 18000; b.writeInt16LE(x | 0, 44 + i * 4); b.writeInt16LE(x * .9 | 0, 46 + i * 4); } return b; }
+const midi = p => 440 * 2 ** ((p - 69) / 12);
+export function sfzFor(path, lib) {
+  if (path.includes('GM-StylePerc')) return '<control>\ndefault_path=Percussion\\\n<global>\nampeg_release=3\n' + [1, 2].map(rr => `<group>\nseq_length=2\nseq_position=${rr}\n` + [36, 38, 39, 46, 48, 49, 51].flatMap(k => [[0, 62, 20], [63, 127, 7]].map(([a, z, v]) => `<region>\nsample=hit${k}_v${a ? 2 : 1}_rr${rr}.wav\nlokey=${k}\nhikey=${k}\npitch_keycenter=${k}\nlovel=${a}\nhivel=${z}\nvolume=${v}\n`)).join('\n')).join('\n');
+  const short = /Stac|Spic/.test(path), base = path.split('/').pop().replace('.sfz', ''), lo = /Tuba|Contrab/.test(base) ? 28 : /Cell|Trombone|Bassoon|Horn|Timp/.test(base) ? 36 : /Piano|Harp/.test(base) ? 24 : 55, hi = lo + (/Piano|Harp/.test(base) ? 78 : 38);
+  let s = `<control>\n\ndefault_path=Samples\\${base}\\\n\n<global>\nampeg_release=0.8\n<group> //Begin\n`;
+  for (let p = lo; p <= hi; p += 3) for (const [a, z, v] of [[0, 62, 18], [63, 127, 7]]) for (const rr of short ? [1, 2] : [1]) s += `<region>\nsample=${base}_${N[p % 12].toUpperCase()}${Math.floor(p / 12) - 1}_v${a ? 2 : 1}_rr${rr}.wav\nlokey=${p - 1}\nhikey=${p + 1}\npitch_keycenter=${p}\nlovel=${a}\nhivel=${z}\nvolume=${v}\nseq_length=${short ? 2 : 1}\nseq_position=${rr}\n\n`;
+  return s;
+}
+export function wavFor(path) { const f = path.split('/').pop(), m = f.match(/_([A-G]#?)(\d)[_.]/), p = m ? N.indexOf(m[1].toLowerCase()) + 12 * (+m[2] + 1) : 45, quiet = /v1|_p|pp/.test(f) ? .05 : .22, short = /Stac|Spic|hit|snare|drum|cym|bdrum/i.test(f); return wav(midi(p), short ? .9 : /Harp|Piano|Timp/i.test(f) ? 5 : 9, quiet, short ? 7 : /Harp|Piano|Timp/i.test(f) ? 1 : 0); }
+export function to24(b) { const n = (b.length - 44) / 2, o = Buffer.alloc(44 + n * 3); b.copy(o, 0, 0, 44); o.writeUInt32LE(36 + n * 3, 4); o.writeUInt32LE(44100 * 6, 28); o.writeUInt16LE(6, 32); o.writeUInt16LE(24, 34); o.writeUInt32LE(n * 3, 40); for (let i = 0; i < n; i++) { o[44 + i * 3 + 1] = b[44 + i * 2]; o[44 + i * 3 + 2] = b[45 + i * 2]; } return o; }
+export const allFiles = lib => { const out = new Set(); for (const r of RECIPES[lib]) for (const p of r.parts) (p.sfz ? [p.sfz] : p.files).forEach(f => out.add(f)); return [...out]; };
+
+// A SoundFont that stands in for FluidR3_GM in tests. Prefers a real General MIDI font if this computer has one
+// (Debian and Ubuntu: package timgm6mb-soundfont), otherwise builds a tiny one with sine tones.
+import fs from 'node:fs'; import crypto from 'node:crypto';
+export const useStandIn = (pg, f) => pg.evaluate(p => { Object.assign(codesong.pin, p); }, f.pin);
+export const serveFluid = f => r => { const g = r.request().headers().range?.match(/bytes=(\d+)-(\d+)/); r.fulfill({ status: g ? 206 : 200, body: g ? f.data.subarray(+g[1], +g[2] + 1) : f.data, headers: { 'access-control-allow-origin': '*' } }); };
+export function fakeFluid(path = process.env.SF2 || '/usr/share/sounds/sf2/TimGM6mb.sf2') {
+  const data = fs.existsSync(path) ? fs.readFileSync(path) : tinySf2(), hashes = []; for (let i = 0; i < data.length; i += 1048576) hashes.push(crypto.createHash('sha256').update(data.subarray(i, i + 1048576)).digest().subarray(0, 12).toString('base64'));
+  return { data, real: fs.existsSync(path), pin: { size: data.length, hashes: hashes.join('') } };
+}
+// presets: every program in bank 0 plus kits 0 and 48. One stereo, looped, two-layer tone each. Used for exact parser tests.
+export function tinySf2() {
+  const N = 4410, per = 441, loop = [per * 2, per * 8], sm = []; const tone = (amp, f = 1) => { const at = sm.length; for (let i = 0; i < N; i++) sm.push(Math.round(Math.sin(2 * Math.PI * f * i / (per / 2)) * amp)); for (let i = 0; i < 46; i++) sm.push(0); return at; }; // 200 Hz at 44.1 kHz
+  const L = tone(12000), Rr = tone(6000), H = tone(4000, 2), rec = [], push = (n, w) => { const b = Buffer.alloc(w); b['writeUInt' + w * 8 + 'LE'](n >>> 0 & (w === 1 ? 255 : w === 2 ? 65535 : 0xffffffff) >>> 0); return b; }, nm = s => { const b = Buffer.alloc(20); b.write(s); return b; };
+  const ck = (id, d) => { const b = Buffer.alloc(8); b.write(id); b.writeUInt32LE(d.length, 4); return Buffer.concat([b, d, Buffer.alloc(d.length & 1)]); }, list = (t, ...c) => ck('LIST', Buffer.concat([Buffer.from(t), ...c])), g = (op, a) => Buffer.concat([push(op, 2), push(a & 65535, 2)]), rg = (op, a, z) => Buffer.from([op, 0, a, z]);
+  const progs = [...Array.from({ length: 128 }, (_, i) => [0, i]), [8, 116], [128, 0], [128, 48]], phdr = progs.map(([b, p], i) => Buffer.concat([nm(b === 128 ? 'Kit ' + p : 'Tone ' + p), push(p, 2), push(b, 2), push(i, 2), Buffer.alloc(12)])); phdr.push(Buffer.concat([nm('EOP'), push(0, 2), push(0, 2), push(progs.length, 2), Buffer.alloc(12)]));
+  const pbag = Buffer.concat(Array.from({ length: progs.length + 1 }, (_, i) => Buffer.concat([push(i, 2), push(0, 2)]))), pgen = Buffer.concat([...progs.map(() => g(41, 0)), g(0, 0)]), inst = Buffer.concat([nm('Tone'), push(0, 2), nm('EOI'), push(4, 2)]);
+  const zones = [[g(38, -1200)], [rg(43, 0, 127), rg(44, 0, 127), g(17, -500), g(54, 1), g(53, 0)], [rg(43, 0, 127), rg(44, 0, 127), g(17, 500), g(54, 1), g(53, 1)], [rg(43, 60, 127), g(48, 100), g(36, 0), g(37, 200), g(54, 1), g(53, 2)]], ib = [], ig = []; let k = 0; for (const z of zones) { ib.push(push(k, 2), push(0, 2)); ig.push(...z); k += z.length; } ib.push(push(k, 2), push(0, 2)); ig.push(g(0, 0));
+  const sh = (n, at, type) => Buffer.concat([nm(n), push(at, 4), push(at + N, 4), push(at + loop[0], 4), push(at + loop[1], 4), push(44100, 4), Buffer.from([55, 35]), push(0, 2), push(type, 2)]), shdr = Buffer.concat([sh('L', L, 4), sh('R', Rr, 2), sh('H', H, 1), nm('EOS'), Buffer.alloc(26)]), pcm = Buffer.alloc(sm.length * 2); sm.forEach((v, i) => pcm.writeInt16LE(v, i * 2)); // G3 = 196.0 Hz, +35 cents = 200 Hz
+  const zero = n => Buffer.alloc(n), body = Buffer.concat([Buffer.from('sfbk'), list('INFO', ck('ifil', Buffer.from([2, 0, 1, 0])), ck('INAM', Buffer.from('Test tones\0\0'))), list('sdta', ck('smpl', pcm)), list('pdta', ck('phdr', Buffer.concat(phdr)), ck('pbag', pbag), ck('pmod', zero(10)), ck('pgen', pgen), ck('inst', inst), ck('ibag', Buffer.concat(ib)), ck('imod', zero(10)), ck('igen', Buffer.concat(ig)), ck('shdr', shdr))]); return ck('RIFF', body);
+}

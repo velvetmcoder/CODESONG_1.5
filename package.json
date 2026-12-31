@@ -1,0 +1,15 @@
+{
+  "name": "codesong-2",
+  "version": "2.1.0",
+  "type": "module",
+  "private": true,
+  "author": "Tarnequill",
+  "license": "SEE LICENSE IN LICENSE",
+  "scripts": {
+    "start": "node tools/serve.mjs",
+    "build": "node tools/build.mjs",
+    "test": "node tests/run.mjs",
+    "test:browser": "node tests/e2e.mjs && node tests/e2e-import.mjs && node tests/e2e-manager.mjs && node tests/e2e-web.mjs"
+  },
+  "optionalNotes": "Building needs esbuild, browser tests need playwright. The app itself has no dependencies."
+}
